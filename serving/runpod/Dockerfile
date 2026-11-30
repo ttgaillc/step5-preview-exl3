@@ -15,9 +15,11 @@ RUN echo "07d0f3dcf6ea2fd26769b3ac40a21db6a2217b9d3ba256ea91ffc15909219775  /tmp
     && python -m pip install --no-deps /tmp/ttg_step5_vllm-0.1.0-py3-none-any.whl \
     && python -m pip check
 COPY serving/runpod/worker.py /opt/ttg/worker.py
+COPY serving/runpod/rtx /opt/ttg/rtx
+RUN python /opt/ttg/rtx/install.py
 
 ENV VLLM_PLUGINS=step5_exl3 PORT=8000 PORT_HEALTH=8000 HEALTH_CHECK_PATH=/health \
-    STEP5_MAX_MODEL_LEN=8192 STEP5_MAX_NUM_SEQS=1 STEP5_PREFILL_CHUNK=4096 \
-    STEP5_EXL3_HOST_LAYERS=0 STEP5_MTP_TOKENS=0
+    STEP5_MAX_MODEL_LEN=8192 STEP5_MAX_NUM_SEQS=1 STEP5_PREFILL_CHUNK=512 \
+    STEP5_EXL3_HOST_LAYERS=72 STEP5_EXL3_HOST_STORAGE=auto STEP5_MTP_TOKENS=0
 EXPOSE 8000
 ENTRYPOINT ["python", "/opt/ttg/worker.py"]

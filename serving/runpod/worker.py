@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -76,8 +78,52 @@ def arguments(folder):
     return args
 
 
+def available_host_memory():
+    # Model caches can be mounted on a host with more RAM than the container
+    # is allowed to use. Respect the tighter cgroup and Linux limits.
+    meminfo = Path("/proc/meminfo").read_text().splitlines()
+    available = next(int(line.split()[1]) * 1024 for line in meminfo if line.startswith("MemAvailable:"))
+    for limit_path, usage_path in [
+        ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
+        ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes"),
+    ]:
+        try:
+            limit = Path(limit_path).read_text().strip()
+            if limit.isdecimal():
+                available = min(available, max(0, int(limit) - int(Path(usage_path).read_text())))
+        except FileNotFoundError:
+            continue
+    return available
+
+
+def configure_offload(folder):
+    mode = os.environ.get("STEP5_EXL3_HOST_STORAGE", "auto")
+    if mode not in ("auto", "pinned", "mmap"):
+        raise ValueError("STEP5_EXL3_HOST_STORAGE must be auto, pinned or mmap")
+    count = int(os.environ.setdefault("STEP5_EXL3_HOST_LAYERS", "72"))
+    weights = json.loads((folder / "weight-checksums.json").read_text())
+    layers = sorted((name for name in weights if name.startswith("exl3/experts/")), reverse=True)
+    if not 0 <= count <= len(layers):
+        raise ValueError("Invalid number of host expert layers")
+    host_bytes = sum(weights[name]["size"] for name in layers[:count])
+    gpu_expert_bytes = sum(weights[name]["size"] for name in layers[count:])
+    # Even the routed expert banks alone would exceed device memory. This
+    # catches the old 32-bank setting before performing the lengthy load.
+    if gpu_expert_bytes > 96 * (1 << 30):
+        raise ValueError("Too many GPU-resident experts for a 96 GB card. Set STEP5_EXL3_HOST_LAYERS=72.")
+    free = available_host_memory()
+    if mode == "auto":
+        mode = "pinned" if free >= host_bytes + 24 * (1 << 30) else "mmap"
+    os.environ["STEP5_EXL3_HOST_STORAGE"] = mode
+    print(f"RTX host offload: {count} banks, {host_bytes / 1e9:.2f} GB, {mode}; "
+          f"available host memory {free / 1e9:.2f} GB.", flush=True)
+
+
 if __name__ == "__main__":
     model_dir = checkpoint()
-    print(f"Serving {REPO} from {model_dir}", flush=True)
+    configure_offload(model_dir)
     command = arguments(model_dir)
+    subprocess.run([sys.executable, str(Path(__file__).parent / "rtx" / "check.py")], check=True)
+    print(f"Serving {REPO} from {model_dir} on RTX SM120 with "
+          f"{os.environ['STEP5_EXL3_HOST_LAYERS']} host expert layers", flush=True)
     os.execvp(command[0], command)
