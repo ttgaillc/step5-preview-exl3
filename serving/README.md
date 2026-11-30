@@ -6,7 +6,7 @@ Our vLLM plugin reads the packed EXL3 experts, runs them with Triton, and loads 
 
 ## Create a Runpod Serverless endpoint
 
-1. Open **Settings → Connections → GitHub** in Runpod. Give Runpod access to the release repository. The owner can select `mrgizmo212/step5-preview-exl3-release` directly. Other users can fork the repository into their own account.
+1. Open **Settings → Connections → GitHub** in Runpod. Give Runpod access to the release repository. The owner can select `ttgaillc/step5-preview-exl3` directly. Other users can fork the repository into their own account.
 2. Open **Serverless → New Endpoint → Import Git Repository**. Select the release repository, branch **main** and Dockerfile path **serving/runpod/Dockerfile**. Use the repository root as the build context if prompted. The image installs our loader alongside the pinned CUDA 13.2 build of vLLM.
 3. Name the endpoint **step5-preview-exl3** and select **Load Balancer**. Select **one NVIDIA B300 (288 GB) per worker** if available in your account. Set **active workers to 0** and **maximum workers to 1** for the first deployment.
 4. In **Model**, enter `TTGAI/Step-5-Preview-EXL3`. Runpod caches the public weights. The worker locates the cache and checks the release manifest and all 206 file lengths before opening the model.
@@ -33,13 +33,13 @@ To target **262,144 total tokens**, set `STEP5_MAX_MODEL_LEN=262144`. To enable 
 On a Linux x86-64 host with a compatible NVIDIA driver, Docker and NVIDIA Container Toolkit, use the same worker with a mounted checkpoint. The Hugging Face CLI downloads a specific verified revision.
 
 ```bash
-git clone https://github.com/mrgizmo212/step5-preview-exl3-release.git
-cd step5-preview-exl3-release
+git clone https://github.com/ttgaillc/step5-preview-exl3.git
+cd step5-preview-exl3
 hf download TTGAI/Step-5-Preview-EXL3 \
   --revision 1a9c3d8da47d8b681a31be5072a60fa5c3f0284d \
   --local-dir ./checkpoint
 docker build --platform linux/amd64 -f serving/runpod/Dockerfile -t ttg-step5-exl3 \
-  https://github.com/mrgizmo212/step5-preview-exl3-release.git
+  https://github.com/ttgaillc/step5-preview-exl3.git
 docker run --rm --gpus '"device=0"' --ipc=host -p 127.0.0.1:8000:8000 \
   -v "$PWD/checkpoint:/models/step5:ro" -e STEP5_CHECKPOINT=/models/step5 ttg-step5-exl3
 ```
