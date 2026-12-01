@@ -24,7 +24,7 @@ def reference_inner(words, bits):
     return torch.from_numpy(tiles.transpose(0, 2, 1, 3).reshape(width, width))
 
 
-def check_exl3(device):
+def check_exl3(device, *, check_offload=False):
     width = 128
     generator = torch.Generator().manual_seed(350)
     hadamard = torch.ones(1, 1)
@@ -79,7 +79,22 @@ def check_exl3(device):
             g = torch.nn.functional.silu(projection(inputs[token], gate).float()).clamp(max=7)
             u = projection(inputs[token], up).float().clamp(-7, 7)
             expected[token] += weights[token, slot] * projection((g * u).half(), down).float()
-    torch.testing.assert_close(actual.cpu().float(), expected.bfloat16().float(), atol=0.012, rtol=0.02)
+    expected = expected.bfloat16().float()
+    torch.testing.assert_close(actual.cpu().float(), expected, atol=0.012, rtol=0.02)
+
+    if check_offload:
+        host_banks = []
+        for bank in banks:
+            host = ProjectionBank(width, width, rates, torch.device("cpu"), pinned=device.type == "cuda")
+            for name in ("words", "suh", "svh"):
+                getattr(host, name).copy_(getattr(bank, name))
+            host_banks.append(host)
+        hosted = ExpertLayer(host_banks, offload=True, clamp=7.0)
+        # Each call selects a different subset and remaps noncontiguous expert IDs.
+        for token in range(len(inputs)):
+            row = slice(token, token + 1)
+            staged = hosted.forward(inputs[row].to(device), weights[row].to(device), ids[row].to(device))
+            torch.testing.assert_close(staged.cpu().float(), expected[row], atol=0.012, rtol=0.02)
 
 
 def check_sparse(device, sparse_attention_paged):
@@ -114,21 +129,22 @@ def preflight():
     if not torch.version.hip or not torch.cuda.is_available() or torch.cuda.device_count() != 1:
         raise RuntimeError("Expose one AMD ROCm GPU using /dev/kfd, /dev/dri and ROCR_VISIBLE_DEVICES.")
     props = torch.cuda.get_device_properties(0)
-    if props.gcnArchName.partition(":")[0] != "gfx950":
-        raise RuntimeError(f"Expected an MI350X (gfx950), found {props.name} ({props.gcnArchName}).")
+    from step5_vllm.plugin import host_layer_count
     from vllm.models.step5 import Step5ForConditionalGeneration
     from vllm.models.step5.amd.ops.csa_paged import sparse_attention_paged
     from vllm.model_executor.layers.quantization import get_quantization_config
     from vllm.plugins import load_general_plugins
 
+    host_layers = host_layer_count(props.gcnArchName)
     load_general_plugins()
     if Step5ForConditionalGeneration.__module__ != "vllm.models.step5.amd.vl":
         raise RuntimeError("vLLM selected a different Step-5 implementation.")
-    if get_quantization_config("step5_exl3").get_min_capability() != 95:
-        raise RuntimeError("The MI350X EXL3 loader was not registered.")
+    if get_quantization_config("step5_exl3").get_min_capability() != 94:
+        raise RuntimeError("The gfx942/gfx950 EXL3 loader was not registered.")
     torch.set_num_threads(min(4, torch.get_num_threads()))
     device = torch.device("cuda", 0)  # PyTorch uses the cuda device API on ROCm.
     print(f"Checking {props.name} ({props.gcnArchName}) with HIP {torch.version.hip}", flush=True)
-    check_exl3(device)
+    check_exl3(device, check_offload=host_layers > 0)
     check_sparse(device, sparse_attention_paged)
-    print("MI350X preflight passed: EXL3 body, routed experts and native sparse attention.", flush=True)
+    print(f"ROCm preflight passed on {props.name}. Host expert layers: {host_layers}.", flush=True)
+    return host_layers

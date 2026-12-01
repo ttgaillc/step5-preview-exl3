@@ -4,7 +4,7 @@ We compressed StepFun’s 600B-parameter Step-5 Preview to **183.67 GB** of weig
 
 [Download the weights on Hugging Face](https://huggingface.co/TTGAI/Step-5-Preview-EXL3) · [Install the loader or deploy on Runpod](./serving/README.md)
 
-[Serve on one AMD Instinct MI350X](./serving/amd/README.md)
+[Serve on one AMD Instinct MI300X or MI350X](./serving/amd/README.md)
 
 ## Release verification
 

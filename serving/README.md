@@ -4,7 +4,7 @@ Our vLLM plugin reads the packed EXL3 experts, runs them with Triton, and loads 
 
 [Loader wheel](./ttg_step5_vllm-0.1.0-py3-none-any.whl) · [Worker Dockerfile](./runpod/Dockerfile) · [Public checkpoint](https://huggingface.co/TTGAI/Step-5-Preview-EXL3)
 
-For a single AMD Instinct MI350X, use our ROCm worker and device checks. [MI350X recipe](./amd/README.md)
+For a single AMD Instinct MI300X or MI350X, use our ROCm worker and device checks. [MI300X and MI350X recipes](./amd/README.md)
 
 ## Create a Runpod Serverless endpoint
 
