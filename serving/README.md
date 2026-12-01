@@ -4,6 +4,8 @@ Our vLLM plugin reads the packed EXL3 experts, runs them with Triton, and loads 
 
 [Loader wheel](./ttg_step5_vllm-0.1.0-py3-none-any.whl) · [Worker Dockerfile](./runpod/Dockerfile) · [Public checkpoint](https://huggingface.co/TTGAI/Step-5-Preview-EXL3)
 
+For a single AMD Instinct MI350X, use our ROCm worker and device checks. [MI350X recipe](./amd/README.md)
+
 ## Create a Runpod Serverless endpoint
 
 1. Open **Settings → Connections → GitHub** in Runpod. Give Runpod access to the release repository. The owner can select `ttgaillc/step5-preview-exl3` directly. Other users can fork the repository into their own account.
