@@ -1,10 +1,19 @@
 # Run TTG AI Step-5 Preview EXL3
 
-Our vLLM plugin reads the packed EXL3 experts, runs them with Triton, and loads Step-5’s original vision and multi-token prediction weights. Our first deployment target is **one NVIDIA B300 with 288 GB of VRAM**. We validated the package, sampled weight decoding, native loading on reduced fixtures and Triton kernel compilation for B300. Full-checkpoint generation on a physical GPU is still unverified.
+All four single-GPU recipes use our [183.67 GB public checkpoint](https://huggingface.co/TTGAI/Step-5-Preview-EXL3). Choose the worker for your GPU. Each starts with one request, an 8,192-token context and multi-token prediction (MTP) off.
 
-[Loader wheel](./ttg_step5_vllm-0.1.0-py3-none-any.whl) · [Worker Dockerfile](./runpod/Dockerfile) · [Public checkpoint](https://huggingface.co/TTGAI/Step-5-Preview-EXL3)
+| GPU | Worker branch | Expert banks on GPU / host | Setup |
+| --- | --- | --- | --- |
+| NVIDIA B300 · 288 GB | `main` | 88 / 0 | [Runpod Serverless](#create-a-b300-runpod-serverless-endpoint) · [Local Docker](#run-on-a-local-b300) |
+| NVIDIA RTX PRO 6000 Blackwell · 96 GB | `rtx-pro-6000` | 16 / 72 | [Runpod Serverless and host memory settings](https://github.com/ttgaillc/step5-preview-exl3/blob/f5b270495fe06802c6e5ad7a8e20e2e7a28e246e/serving/runpod/rtx/README.md) |
+| AMD Instinct MI300X · 192 GB | `mi300x` | 72 / 16 | [Runpod Pod](https://github.com/ttgaillc/step5-preview-exl3/blob/0a3c868a1426ceb1761e38686feb5b3551e79298/serving/amd/README.md#runpod-mi300x-pod) · [Local Docker](https://github.com/ttgaillc/step5-preview-exl3/blob/0a3c868a1426ceb1761e38686feb5b3551e79298/serving/amd/README.md#1-build-the-worker) |
+| AMD Instinct MI350X · 288 GB | `mi300x` (shared ROCm worker) | 88 / 0 | [Local Docker and Runpod settings](https://github.com/ttgaillc/step5-preview-exl3/blob/0a3c868a1426ceb1761e38686feb5b3551e79298/serving/amd/README.md) |
 
-## Create a Runpod Serverless endpoint
+An expert bank holds the routed experts for one model layer. When a bank lives on the host, the worker transfers the selected experts to the GPU for calculation. The MI300X stages 29.44 GB of expert weights in pinned system RAM. The RTX profile can use pinned RAM or memory-map the cached checkpoint. Each setup guide includes a short request to confirm the full model generates text on your worker.
+
+## Create a B300 Runpod Serverless endpoint
+
+[B300 loader wheel](./ttg_step5_vllm-0.1.0-py3-none-any.whl) · [B300 worker Dockerfile](./runpod/Dockerfile)
 
 1. Open **Settings → Connections → GitHub** in Runpod. Give Runpod access to the release repository. The owner can select `ttgaillc/step5-preview-exl3` directly. Other users can fork the repository into their own account.
 2. Open **Serverless → New Endpoint → Import Git Repository**. Select the release repository, branch **main** and Dockerfile path **serving/runpod/Dockerfile**. Use the repository root as the build context if prompted. The image installs our loader alongside the pinned CUDA 13.2 build of vLLM.
@@ -59,18 +68,15 @@ python -m pip install --no-deps ./serving/ttg_step5_vllm-0.1.0-py3-none-any.whl
 VLLM_PLUGINS=step5_exl3 STEP5_CHECKPOINT="$PWD/checkpoint" python serving/runpod/worker.py
 ```
 
-## 96 GB workstation recipe
+## RTX PRO 6000 Blackwell on 96 GB
 
-We sized this configuration for a single 96 GB GPU with expert offload. **The RTX PRO 6000 Blackwell uses SM120. Our pinned vLLM build rejects SM120 in Step-5’s native sparse attention. That card needs a compatible attention backend before it can generate with this release.** We have yet to establish the smallest GPU that generates end to end.
+Use branch `rtx-pro-6000` for the RTX-specific Step-5 sparse and sliding-window attention kernels. The GPU retains 16 expert banks and the worker stages the other 72 from 130.59 GB of checkpoint files.
 
-| Component | Proposed 96 GB configuration |
+| Setting | Single-GPU configuration |
 | --- | --- |
-| GPU | 1 × 96 GB. Keep the main network and 16 of 88 routed expert banks on the GPU. |
-| System RAM | 256 GB. Keep the final 72 expert banks in pinned host memory. Their checkpoint files total 130.59 GB. |
-| CPU and link | A modern x86-64 CPU with 16 or more physical cores and a full-bandwidth PCIe x16 link to the GPU. The CPU stages the selected experts. The GPU runs their matrix operations. |
-| Storage | At least 250 GB free on NVMe for the checkpoint and working space, plus room for the container image. |
-| Initial serving settings | `STEP5_EXL3_HOST_LAYERS=72`, `STEP5_MAX_MODEL_LEN=8192`, `STEP5_MAX_NUM_SEQS=1`, `STEP5_PREFILL_CHUNK=512`, `STEP5_MTP_TOKENS=0`. |
+| GPU | 1 × RTX PRO 6000 Blackwell, 96 GB |
+| System RAM and CPU | Aim for 188–256 GB and 16 vCPUs. With `STEP5_EXL3_HOST_STORAGE=auto`, the worker selects pinned RAM when it has room and memory-maps cached shards on smaller hosts. |
+| Storage | Allow at least 250 GB for a manually mounted checkpoint, plus room for the image. |
+| Initial settings | `STEP5_EXL3_HOST_LAYERS=72`, `STEP5_MAX_MODEL_LEN=8192`, `STEP5_MAX_NUM_SEQS=1`, `STEP5_PREFILL_CHUNK=512`, `STEP5_MTP_TOKENS=0` |
 
-The remaining checkpoint files total **53.08 GB on disk**. Reconstructed BF16 projections, active expert transfers, the KV cache and runtime buffers require additional VRAM. The CPU and RAM choices above are planning estimates. Hardware throughput and peak memory on a 96 GB system are unmeasured.
-
-[Verified weight manifest](https://huggingface.co/TTGAI/Step-5-Preview-EXL3/blob/1a9c3d8da47d8b681a31be5072a60fa5c3f0284d/weight-checksums.json) · [Pinned vLLM hardware check](https://github.com/vllm-project/vllm/blob/94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1/vllm/models/step5/nvidia/sparse_attention.py#L1116-L1127) · [NVIDIA GPU capabilities](https://developer.nvidia.com/cuda/gpus)
+The remaining checkpoint files occupy 53.08 GB on disk. Reconstructed projections, active expert transfers, the KV cache and runtime buffers add to GPU memory use. [RTX PRO 6000 setup and first request](https://github.com/ttgaillc/step5-preview-exl3/blob/f5b270495fe06802c6e5ad7a8e20e2e7a28e246e/serving/runpod/rtx/README.md) · [Checkpoint size manifest](https://huggingface.co/TTGAI/Step-5-Preview-EXL3/blob/1a9c3d8da47d8b681a31be5072a60fa5c3f0284d/weight-checksums.json)

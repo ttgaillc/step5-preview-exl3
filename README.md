@@ -2,7 +2,9 @@
 
 We compressed StepFun’s 600B-parameter Step-5 Preview to **183.67 GB** of weights, retaining all 30,976 routed experts. This repository contains our vLLM loader, Runpod worker and release verification tools.
 
-[Download the weights on Hugging Face](https://huggingface.co/TTGAI/Step-5-Preview-EXL3) · [Install the loader or deploy on Runpod](./serving/README.md)
+We publish single-GPU serving recipes for the NVIDIA B300, RTX PRO 6000 Blackwell, AMD Instinct MI300X and MI350X.
+
+[Download the weights on Hugging Face](https://huggingface.co/TTGAI/Step-5-Preview-EXL3) · [Choose a GPU recipe](./serving/README.md) · [AMD ROCm setup](https://github.com/ttgaillc/step5-preview-exl3/blob/0a3c868a1426ceb1761e38686feb5b3551e79298/serving/amd/README.md)
 
 ## Release verification
 
