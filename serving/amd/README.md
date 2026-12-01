@@ -2,6 +2,8 @@
 
 This worker serves our existing **183.67 GB, 600B-parameter checkpoint** through an OpenAI-compatible vLLM API. All 88 routed expert banks stay packed in GPU memory. We use vLLM’s native ROCm Step-5 implementation for the router, shared experts, sparse attention and vision frontend. Our Triton kernels decode the EXL3 body projections and run the routed experts directly from their packed weights.
 
+This branch contains the dedicated MI350X worker. Our shared ROCm worker on branch `mi300x` also covers the 192 GB MI300X and stages its final 16 expert banks in system RAM. [Shared MI300X and MI350X setup guide](https://github.com/ttgaillc/step5-preview-exl3/blob/0a3c868a1426ceb1761e38686feb5b3551e79298/serving/amd/README.md)
+
 ## Hardware and first-run settings
 
 | Setting | Single-worker recipe |
